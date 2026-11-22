@@ -8,6 +8,10 @@
 
 {% block content %}
 
+{% if request.args.get('error') == 'in_use' %}
+<p>A step in that recipe uses this ingredient, so it stays on the recipe's list.</p>
+{% endif %}
+
 <table>
   <tr>
     <th>ID</th>
@@ -16,6 +20,7 @@
     <th>Base Unit</th>
     <th>Contains Gluten</th>
     <th>Recipes</th>
+    <th>Remove</th>
   </tr>
   {% for row in collection %}
   <tr>
@@ -25,10 +30,18 @@
     <td>{{row[3]}}</td>
     <td>{{ 'Yes' if row[4] else 'No' }}</td>
     <td><a href="{{ url_for('showRecipes', ingredient_id=row[0]) }}">View Recipes</a></td>
+    <td>
+        <form method="post" action="{{ url_for('removeLink') }}">
+        <input type="hidden" name="recipe_id" value="{{ recipe[0] }}" />
+        <input type="hidden" name="ingredient_id" value="{{ row[0] }}" />
+        <input type="hidden" name="from" value="recipe" />
+        <input type="submit" value="Remove from recipe">
+      </form>
+    </td>
   </tr>
   {% else %}
   <tr>
-    <td colspan="6">This recipe lists no ingredients.</td>
+    <td colspan="7">This recipe lists no ingredients.</td>
   </tr>
   {% endfor %}
 </table>

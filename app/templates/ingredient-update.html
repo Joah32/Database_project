@@ -8,11 +8,15 @@ Updating Ingredient {{id}}
 
 {% block content %}
 
+{% if request.args.get('error') == 'dup_name' %}
+<p>Another ingredient already has that name.</p>
+{% endif %}
+
 <h2>Enter the new values here</h2>
-<form action="">
+<form method="post" action="{{ url_for('updateIngredient') }}">
   <input type="hidden" name="id" value="{{id}}">
-  Name: <input type="text" name="name" value="{{existingName}}" /><br />
-  Category: <input type="text" name="category" value="{{existingCategory}}" /><br />
+  Name: <input type="text" name="name" value="{{existingName}}" maxlength="100" required /><br />
+  Category: <input type="text" name="category" value="{{existingCategory}}" maxlength="50" required /><br />
   Base Unit:
   <select name="base_unit">
     <option value="g" {% if existingUnit == 'g' %}selected{% endif %}>weight (g)</option>
@@ -21,5 +25,5 @@ Updating Ingredient {{id}}
   Contains Gluten: <input type="checkbox" name="contains_gluten" value="1" {% if existingGluten %}checked{% endif %} /><br />
   <input type="submit" value="Submit">
 </form>
-<a href="/">Return to list</a>
+<a href="{{ url_for('showIngredients') }}">Return to list</a>
 {% endblock %}

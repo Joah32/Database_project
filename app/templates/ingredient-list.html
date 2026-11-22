@@ -8,6 +8,24 @@ Recipe Database Ingredients
 
 {% block content %}
 
+{% if request.args.get('error') == 'in_use' %}
+<p>A recipe uses that ingredient, so it can't be deleted. Remove it from each recipe first.</p>
+{% elif request.args.get('error') == 'dup_name' %}
+<p>An ingredient with that name already exists.</p>
+{% endif %}
+
+<h2>Add a new ingredient</h2>
+<form method="post" action="{{ url_for('addIngredient') }}">
+  Name: <input type="text" name="name" maxlength="100" required /><br />
+  Category: <input type="text" name="category" maxlength="50" required /><br />
+  Base Unit:
+  <select name="base_unit">
+    <option value="g" selected>weight (g)</option>
+    <option value="ml">volume (ml)</option>
+  </select><br />
+  Contains Gluten: <input type="checkbox" name="contains_gluten" value="1" /><br />
+  <input type="submit" value="Submit">
+</form>
 <table>
   <tr>
     <th>ID</th>
@@ -26,23 +44,15 @@ Recipe Database Ingredients
     <td>{{row[3]}}</td>
     <td>{{ 'Yes' if row[4] else 'No' }}</td>
     <td>
-      <a href="?delete=true&id={{row[0]}}">Delete</a><br />
-      <a href="/updateIngredient?id={{row[0]}}">Change</a>
+      <form method="post" action="{{ url_for('deleteIngredient') }}">
+        <input type="hidden" name="id" value="{{row[0]}}" />
+        <input type="submit" value="Delete">
+      </form>
+      <a href="{{ url_for('updateIngredient', id=row[0]) }}">Change</a>
     </td>
     <td><a href="{{ url_for('showRecipes', ingredient_id=row[0]) }}">View Recipes</a></td>
   </tr>
   {% endfor %}
 </table>
-<h2>Add a new ingredient</h2>
-<form action="">
-  Name: <input type="text" name="name" /><br />
-  Category: <input type="text" name="category" /><br />
-  Base Unit:
-  <select name="base_unit">
-    <option value="g" selected>weight (g)</option>
-    <option value="ml">volume (ml)</option>
-  </select><br />
-  Contains Gluten: <input type="checkbox" name="contains_gluten" value="1" /><br />
-  <input type="submit" value="Submit">
-</form>
+
 {% endblock %}

@@ -8,26 +8,11 @@
 
 {% block content %}
 
-<table>
-  <tr>
-    <th>ID</th>
-    <th>Recipe Name</th>
-    <th>Category</th>
-    <th>Ingredients</th>
-  </tr>
-  {% for row in collection %}
-  <tr>
-    <td>{{row[0]}}</td>
-    <td>{{row[1]}}</td>
-    <td>{{row[2]}}</td>
-    <td><a href="{{ url_for('recipeIngredients', recipe_id=row[0]) }}">View Ingredients</a></td>
-  </tr>
-  {% else %}
-  <tr>
-    <td colspan="4">No recipes found.</td>
-  </tr>
-  {% endfor %}
-</table>
+{% if request.args.get('error') == 'in_use' %}
+<p>A step in that recipe uses this ingredient, so it stays on the recipe's list.</p>
+{% elif request.args.get('error') == 'dup_name' %}
+<p>A recipe with that name already exists.</p>
+{% endif %}
 
 {% if ingredient and otherRecipes %}
 <h2>Add {{ ingredient[1] }} to another recipe</h2>
@@ -43,5 +28,56 @@
   <input type="submit" value="Add to recipe">
 </form>
 {% endif %}
+
+{% if not ingredient %}
+<h2>Add a recipe</h2>
+<form method="post" action="{{ url_for('addRecipe') }}">
+  Name: <input type="text" name="name" maxlength="100" required /><br />
+  Category: <input type="text" name="recipe_category" maxlength="50" required /><br />
+  Prep time (min): <input type="number" name="prep_time_min" min="0" max="65535" required /><br />
+  Bake time (min): <input type="number" name="bake_time_min" min="0" max="65535" required /><br />
+  Oven temp (F): <input type="number" name="bake_temp_F" min="0" max="65535" required /><br />
+  Baked in:
+  <select name="equipment_id" required>
+    <option value="" disabled selected>Choose equipment</option>
+    {% for item in equipment %}
+    <option value="{{ item[0] }}">{{ item[1] }} ({{ item[2] }})</option>
+    {% endfor %}
+  </select><br />
+  <input type="submit" value="Add recipe">
+</form>
+{% endif %}
+
+<table>
+  <tr>
+    <th>ID</th>
+    <th>Recipe Name</th>
+    <th>Category</th>
+    <th>Ingredients</th>
+    {% if ingredient %}<th>Remove</th>{% endif %}
+  </tr>
+  {% for row in collection %}
+  <tr>
+    <td>{{row[0]}}</td>
+    <td>{{row[1]}}</td>
+    <td>{{row[2]}}</td>
+    <td><a href="{{ url_for('recipeIngredients', recipe_id=row[0]) }}">View Ingredients</a></td>
+    {% if ingredient %}
+    <td>
+      <form method="post" action="{{ url_for('removeLink') }}">
+        <input type="hidden" name="recipe_id" value="{{ row[0] }}" />
+        <input type="hidden" name="ingredient_id" value="{{ ingredient[0] }}" />
+        <input type="hidden" name="from" value="ingredient" />
+        <input type="submit" value="Remove from recipe">
+      </form>
+    </td>
+    {% endif %}
+  </tr>
+  {% else %}
+  <tr>
+    <td colspan="{{ 5 if ingredient else 4 }}">No recipes found.</td>
+  </tr>
+  {% endfor %}
+</table>
 
 {% endblock %}
