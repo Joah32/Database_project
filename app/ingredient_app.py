@@ -33,14 +33,25 @@ def getIngredientForm():
         abort(400)
     return name, category, baseUnit, containsGluten
 
-
+def getEquipmentForm():
+    """Read and check the Equipment fields sent by a POST form."""
+    name = request.form.get("name", "").strip()
+    equipment_type = request.form.get("equipment_type", "").strip()
+    size_or_capacity = request.form.get("size_or_capacity")
+    return name, equipment_type, size_or_capacity
+    
 app = Flask(__name__)
 
+# Homepage
+
+@app.route("/", methods=["GET"])
+def home():
+    return render_template("home.html")
 
 # Ingredient (single table)
 
 
-@app.route("/", methods=["GET"])
+@app.route("/showIngredient", methods=["GET"])
 def showIngredients():
     with getConnection() as connection:
         cursor = connection.cursor()
@@ -147,6 +158,111 @@ def updateIngredient():
         existingGluten=existingGluten,
     )
 
+# Equipment
+
+@app.route("/showEquipment", methods=["GET"])
+def showEquipment():
+    with getConnection() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "select equipment_id, name, equipment_type, size_or_capacity "
+            "from Equipment order by equipment_id"
+        )
+        rows = cursor.fetchall()
+
+    return render_template("equipment-list.html", collection=rows)
+
+@app.route("/addEquipment", methods=["POST"])
+def addEquipment():
+    values = getEquipmentForm()
+
+    with getConnection() as connection:
+        cursor = connection.cursor()
+        try:
+            # Equipment_id is left out so MySQL assigns the next AUTO_INCREMENT value
+            cursor.execute(
+                "insert into Equipment (name, equipment_type, size_or_capacity) "
+                "values (%s, %s, %s)",
+                values,
+            )
+            connection.commit()
+        except mysql.connector.IntegrityError as err:
+            connection.rollback()
+            if err.errno != errorcode.ER_DUP_ENTRY:
+                raise
+            return redirect(url_for("showEquipment", error="dup_name"))
+
+    return redirect(url_for("showEquipment"))
+
+
+@app.route("/deleteEquipment", methods=["POST"])
+def deleteEquipment():
+    equipmentId = getIdArg(request.form, "id")
+    if equipmentId is None:
+        abort(400)
+
+    with getConnection() as connection:
+        cursor = connection.cursor()
+        try:
+            cursor.execute(
+                "delete from Equipment where equipment_id=%s", (equipmentId,)
+            )
+            connection.commit()
+        except mysql.connector.IntegrityError as err:
+            connection.rollback()
+            if err.errno != errorcode.ER_ROW_IS_REFERENCED_2:
+                raise
+            return redirect(url_for("showEquipment", error="in_use"))
+
+    return redirect(url_for("showEquipment"))
+
+
+@app.route("/updateEquipment", methods=["GET", "POST"])
+def updateEquipment():
+    # GET shows the form filled with the current row. POST saves the new values.
+    source = request.form if request.method == "POST" else request.args
+    equipmentId = getIdArg(source, "id")
+    if equipmentId is None:
+        abort(400)
+
+    with getConnection() as connection:
+        cursor = connection.cursor()
+
+        if request.method == "POST":
+            name, equipment_type, size_or_capacity = getEquipmentForm()
+            try:
+                cursor.execute(
+                    "update Equipment set name=%s, equipment_type=%s, size_or_capacity=%s " 
+                    "where equipment_id=%s",
+                    (name, equipment_type, size_or_capacity, equipmentId),
+                )
+                connection.commit()
+            except mysql.connector.IntegrityError as err:
+                connection.rollback()
+                if err.errno != errorcode.ER_DUP_ENTRY:
+                    raise
+                return redirect(
+                    url_for("updateEquipment", id=equipmentId, error="dup_name")
+                )
+            return redirect(url_for("showEquipment"))
+
+        cursor.execute(
+            "select name, equipment_type, size_or_capacity "
+            "from Equipment where equipment_id=%s",
+            (equipmentId,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            abort(404)
+
+    existingName, existingEquipment_type, existingSize_or_capacity = row
+    return render_template(
+        "equipment-update.html",
+        id=equipmentId,
+        existingName=existingName,
+        existingEquipment_type=existingEquipment_type,
+        existingSize_or_capacity=existingSize_or_capacity,
+    )
 
 # Recipe (insert only)
 
@@ -189,15 +305,50 @@ def addRecipe():
 @app.route("/showRecipes", methods=["GET"])
 def showRecipes():
     # With ?ingredient_id=N, show only the recipes that use that ingredient.
+    # With ?equipment_id=N, show only the recipes that need that equipment.
     ingredientId = getIdArg(request.args, "ingredient_id")
+    equipmentId = getIdArg(request.args, "equipment_id")
+
+    # Every recipe list shows the equipment the recipe is baked in
+    recipeColumns = (
+        "select r.recipe_id, r.name, r.recipe_category, e.name "
+        "from Recipe r join Equipment e on r.equipment_id=e.equipment_id "
+    )
 
     with getConnection() as connection:
         cursor = connection.cursor()
 
-        if ingredientId is None:
+        if equipmentId is not None:
             cursor.execute(
-                "select recipe_id, name, recipe_category from Recipe order by recipe_id"
+                "select equipment_id, name from Equipment where equipment_id=%s",
+                (equipmentId,),
             )
+            equipmentItem = cursor.fetchone()
+            if equipmentItem is None:
+                abort(404)
+
+            # Needed as the baking equipment, as extra equipment, or by one of the steps
+            cursor.execute(
+                recipeColumns
+                + "where r.equipment_id=%s "
+                "or r.recipe_id in (select recipe_id from RecipeStep where equipment_id=%s) "
+                "or r.recipe_id in (select recipe_id from RecipeEquipment where equipment_id=%s) "
+                "order by r.recipe_id",
+                (equipmentId, equipmentId, equipmentId),
+            )
+            recipes = cursor.fetchall()
+            return render_template(
+                "recipe-list.html",
+                pageTitle=f"Showing all recipes that need the {equipmentItem[1]}",
+                collection=recipes,
+                ingredient=None,
+                equipmentItem=equipmentItem,
+                otherRecipes=None,
+                equipment=None,
+            )
+
+        if ingredientId is None:
+            cursor.execute(recipeColumns + "order by r.recipe_id")
             recipes = cursor.fetchall()
             # Equipment choices for the add-recipe form
             cursor.execute(
@@ -209,6 +360,7 @@ def showRecipes():
                 pageTitle="Showing all recipes",
                 collection=recipes,
                 ingredient=None,
+                equipmentItem=None,
                 otherRecipes=None,
                 equipment=equipment,
             )
@@ -222,8 +374,8 @@ def showRecipes():
             abort(404)
 
         cursor.execute(
-            "select r.recipe_id, r.name, r.recipe_category "
-            "from Recipe r join RecipeIngredient ri on r.recipe_id=ri.recipe_id "
+            recipeColumns
+            + "join RecipeIngredient ri on r.recipe_id=ri.recipe_id "
             "where ri.ingredient_id=%s order by r.recipe_id",
             (ingredientId,),
         )
@@ -244,6 +396,7 @@ def showRecipes():
             pageTitle=f"Showing all recipes that use {ingredient[1]}",
             collection=recipes,
             ingredient=ingredient,
+            equipmentItem=None,
             otherRecipes=otherRecipes,
             equipment=None,
         )
@@ -259,7 +412,8 @@ def recipeIngredients():
         cursor = connection.cursor()
 
         cursor.execute(
-            "select recipe_id, name from Recipe where recipe_id=%s", (recipeId,)
+            "select recipe_id, name, equipment_id from Recipe where recipe_id=%s",
+            (recipeId,),
         )
         recipe = cursor.fetchone()
         if recipe is None:
@@ -283,13 +437,132 @@ def recipeIngredients():
         )
         otherIngredients = cursor.fetchall()
 
+        # Equipment required, from three places: the baking equipment, the extra
+        # equipment in RecipeEquipment, and any equipment a step uses.
+        # Column 4 lists where each piece is needed, e.g. "Baking, Step 2".
+        # Column 5 is 1 when the piece is in RecipeEquipment, so it can be removed.
+        cursor.execute(
+            "select e.equipment_id, e.name, e.equipment_type, e.size_or_capacity, "
+            "group_concat(u.used_for order by u.sort_key separator ', '), "
+            "max(u.is_extra) "
+            "from ("
+            "  select equipment_id, 'Baking' as used_for, 0 as sort_key, 0 as is_extra "
+            "  from Recipe where recipe_id=%s "
+            "  union all "
+            "  select equipment_id, 'General', 1, 1 "
+            "  from RecipeEquipment where recipe_id=%s "
+            "  union all "
+            "  select equipment_id, concat('Step ', step_number), step_number + 1, 0 "
+            "  from RecipeStep where recipe_id=%s and equipment_id is not null"
+            ") u join Equipment e on u.equipment_id=e.equipment_id "
+            "group by e.equipment_id, e.name, e.equipment_type, e.size_or_capacity "
+            "order by min(u.sort_key), e.name",
+            (recipeId, recipeId, recipeId),
+        )
+        requiredEquipment = cursor.fetchall()
+
+        # Choices for changing the baking equipment
+        cursor.execute(
+            "select equipment_id, name, size_or_capacity from Equipment order by name"
+        )
+        allEquipment = cursor.fetchall()
+
+        # Equipment not yet on this recipe, for the add-equipment form
+        cursor.execute(
+            "select equipment_id, name, size_or_capacity from Equipment "
+            "where equipment_id<>%s and equipment_id not in "
+            "(select equipment_id from RecipeEquipment where recipe_id=%s) "
+            "order by name",
+            (recipe[2], recipeId),
+        )
+        otherEquipment = cursor.fetchall()
+
     return render_template(
         "recipe-ingredients.html",
-        pageTitle=f"Showing all ingredients in {recipe[1]}",
+        pageTitle=recipe[1],
         collection=ingredients,
         recipe=recipe,
         otherIngredients=otherIngredients,
+        requiredEquipment=requiredEquipment,
+        allEquipment=allEquipment,
+        otherEquipment=otherEquipment,
     )
+
+
+@app.route("/updateRecipeEquipment", methods=["POST"])
+def updateRecipeEquipment():
+    # Change which equipment a recipe is baked in
+    recipeId = getIdArg(request.form, "recipe_id")
+    equipmentId = getIdArg(request.form, "equipment_id")
+    if recipeId is None or equipmentId is None:
+        abort(400)
+
+    with getConnection() as connection:
+        cursor = connection.cursor()
+        try:
+            cursor.execute(
+                "update Recipe set equipment_id=%s where recipe_id=%s",
+                (equipmentId, recipeId),
+            )
+            connection.commit()
+        except mysql.connector.IntegrityError as err:
+            connection.rollback()
+            if err.errno == errorcode.ER_NO_REFERENCED_ROW_2:
+                abort(400)  # an equipment_id that doesn't exist
+            raise
+        if cursor.rowcount == 0:
+            # rowcount is also 0 when the equipment didn't change, so check the recipe exists
+            cursor.execute("select 1 from Recipe where recipe_id=%s", (recipeId,))
+            if cursor.fetchone() is None:
+                abort(404)
+
+    return redirect(url_for("recipeIngredients", recipe_id=recipeId))
+
+
+@app.route("/addRecipeEquipment", methods=["POST"])
+def addRecipeEquipment():
+    # Insert one row into RecipeEquipment, then go back to the recipe page
+    recipeId = getIdArg(request.form, "recipe_id")
+    equipmentId = getIdArg(request.form, "equipment_id")
+    if recipeId is None or equipmentId is None:
+        abort(400)
+
+    with getConnection() as connection:
+        cursor = connection.cursor()
+        try:
+            cursor.execute(
+                "insert into RecipeEquipment (recipe_id, equipment_id) values (%s, %s)",
+                (recipeId, equipmentId),
+            )
+            connection.commit()
+        except mysql.connector.IntegrityError as err:
+            connection.rollback()
+            if err.errno == errorcode.ER_NO_REFERENCED_ROW_2:
+                abort(404)  # the recipe or the equipment doesn't exist
+            # A double submit or a stale page: the link already exists, so there is nothing to add
+            if err.errno != errorcode.ER_DUP_ENTRY:
+                raise
+
+    return redirect(url_for("recipeIngredients", recipe_id=recipeId))
+
+
+@app.route("/removeRecipeEquipment", methods=["POST"])
+def removeRecipeEquipment():
+    # Delete one row from RecipeEquipment. The recipe and the equipment both stay.
+    recipeId = getIdArg(request.form, "recipe_id")
+    equipmentId = getIdArg(request.form, "equipment_id")
+    if recipeId is None or equipmentId is None:
+        abort(400)
+
+    with getConnection() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "delete from RecipeEquipment where recipe_id=%s and equipment_id=%s",
+            (recipeId, equipmentId),
+        )
+        connection.commit()
+
+    return redirect(url_for("recipeIngredients", recipe_id=recipeId))
 
 
 @app.route("/addLink", methods=["POST"])

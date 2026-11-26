@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+
+{% block title %}Equipment{% endblock %}
+
+{% block header %}
+Recipe Database Equipment
+{% endblock %}
+
+{% block content %}
+
+{% if request.args.get('error') == 'in_use' %}
+<p>A recipe uses that Equipment, so it can't be deleted. Remove it from each recipe first.</p>
+{% elif request.args.get('error') == 'dup_name' %}
+<p>Equipment with that name already exists.</p>
+{% endif %}
+
+<h2>Add a new Equipment</h2>
+<form method="post" action="{{ url_for('addEquipment') }}">
+  Name: <input type="text" name="name" maxlength="100" required /><br />
+  Category: <input type="text" name="equipment_type" maxlength="50" required /><br />
+  Size: <input type="text" name="size_or_capacity" maxlength="50" required /><br />
+  <input type="submit" value="Submit">
+</form>
+<table>
+  <tr>
+    <th>ID</th>
+    <th>Name</th>
+    <th>Category</th>
+    <th>Size</th>
+    <th>Actions</th>
+    <th>Recipes</th>
+  </tr>
+  {% for row in collection %}
+  <tr>
+    <td>{{row[0]}}</td>
+    <td>{{row[1]}}</td>
+    <td>{{row[2]}}</td>
+    <td>{{row[3]}}</td>
+    <td>
+      <form method="post" action="{{ url_for('deleteEquipment') }}">
+        <input type="hidden" name="id" value="{{row[0]}}" />
+        <input type="submit" value="Delete">
+      </form>
+      <a href="{{ url_for('updateEquipment', id=row[0]) }}">Change</a>
+    </td>
+    <td><a href="{{ url_for('showRecipes', equipment_id=row[0]) }}">View Recipes</a></td>
+  </tr>
+  {% endfor %}
+</table>
+
+{% endblock %}

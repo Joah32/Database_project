@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+
+{% block title %}Update Equipment{% endblock %}
+
+{% block header %}
+Updating Equipment {{id}}
+{% endblock %}
+
+{% block content %}
+
+{% if request.args.get('error') == 'dup_name' %}
+<p>Another piece of equipment already has that name.</p>
+{% endif %}
+
+<h2>Enter the new values here</h2>
+<form method="post" action="{{ url_for('updateEquipment') }}">
+  <input type="hidden" name="id" value="{{id}}">
+  Name: <input type="text" name="name" value="{{existingName}}" maxlength="100" required /><br />
+  Category: <input type="text" name="equipment_type" value="{{existingEquipment_type}}" maxlength="50" required /><br />
+  Size: <input type="text" name="size_or_capacity" value="{{existingSize_or_capacity}}" maxlength="50" required /><br />
+  <input type="submit" value="Submit">
+</form>
+<a href="{{ url_for('showEquipment') }}">Return to list</a>
+{% endblock %}

@@ -3,6 +3,13 @@
 
 <head>
    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<ul> 
+   <li><a href="{{ url_for('home') }}">Home</a></p>
+   <li><a href="{{ url_for('showIngredients') }}">Show all ingredients</a></p>
+   <li><a href="{{ url_for('showRecipes') }}">Show all recipes</a></p>
+   <li><a href="{{ url_for('showEquipment') }}">Show all equipment</a></p>
+</ul>   
+   
    <title>{% block title %}{% endblock %} - Recipe Database</title>
 </head>
 
@@ -11,8 +18,7 @@
       {% block header %}{% endblock %}
    </h1>
    {% block content %}{% endblock %}
-   <p><a href="{{ url_for('showIngredients') }}">Show all ingredients</a></p>
-   <p><a href="{{ url_for('showRecipes') }}">Show all recipes</a></p>
+
 </body>
 
 </html>

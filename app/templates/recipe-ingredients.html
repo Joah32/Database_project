@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}Recipe Ingredients{% endblock %}
+{% block title %}{{ recipe[1] }}{% endblock %}
 
 {% block header %}
 {{ pageTitle }}
@@ -12,6 +12,62 @@
 <p>A step in that recipe uses this ingredient, so it stays on the recipe's list.</p>
 {% endif %}
 
+<h2>Equipment required</h2>
+<table>
+  <tr>
+    <th>Name</th>
+    <th>Type</th>
+    <th>Size</th>
+    <th>Used For</th>
+    <th>Recipes</th>
+    <th>Remove</th>
+  </tr>
+  {% for item in requiredEquipment %}
+  <tr>
+    <td>{{item[1]}}</td>
+    <td>{{item[2]}}</td>
+    <td>{{item[3]}}</td>
+    <td>{{item[4]}}</td>
+    <td><a href="{{ url_for('showRecipes', equipment_id=item[0]) }}">View Recipes</a></td>
+    <td>
+      {% if item[5] %}
+      <form method="post" action="{{ url_for('removeRecipeEquipment') }}">
+        <input type="hidden" name="recipe_id" value="{{ recipe[0] }}" />
+        <input type="hidden" name="equipment_id" value="{{ item[0] }}" />
+        <input type="submit" value="Remove from recipe">
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+
+{% if otherEquipment %}
+<form method="post" action="{{ url_for('addRecipeEquipment') }}">
+  Add equipment:
+  <select name="equipment_id" required>
+    <option value="" disabled selected>Choose equipment</option>
+    {% for item in otherEquipment %}
+    <option value="{{ item[0] }}">{{ item[1] }} ({{ item[2] }})</option>
+    {% endfor %}
+  </select>
+  <input type="hidden" name="recipe_id" value="{{ recipe[0] }}" />
+  <input type="submit" value="Add to recipe">
+</form>
+{% endif %}
+
+<form method="post" action="{{ url_for('updateRecipeEquipment') }}">
+  Change baking equipment:
+  <select name="equipment_id" required>
+    {% for item in allEquipment %}
+    <option value="{{ item[0] }}" {{ 'selected' if item[0] == recipe[2] }}>{{ item[1] }} ({{ item[2] }})</option>
+    {% endfor %}
+  </select>
+  <input type="hidden" name="recipe_id" value="{{ recipe[0] }}" />
+  <input type="submit" value="Save">
+</form>
+
+<h2>Ingredients</h2>
 <table>
   <tr>
     <th>ID</th>
