@@ -3,7 +3,7 @@
 {% block title %}Recipes{% endblock %}
 
 {% block header %}
-{{ pageTitle }}
+All Recipes
 {% endblock %}
 
 {% block content %}
@@ -55,6 +55,7 @@
     <th>Category</th>
     <th>Baked In</th>
     <th>Details</th>
+    <th>Steps</th>
     {% if ingredient %}<th>Remove</th>{% endif %}
   </tr>
   {% for row in collection %}
@@ -64,6 +65,7 @@
     <td>{{row[2]}}</td>
     <td>{{row[3]}}</td>
     <td><a href="{{ url_for('recipeIngredients', recipe_id=row[0]) }}">View Ingredients &amp; Equipment</a></td>
+    <td><a href="{{ url_for('recipeSteps', recipe_id=row[0]) }}">View Steps</a></td>
     {% if ingredient %}
     <td>
       <form method="post" action="{{ url_for('removeLink') }}">
@@ -77,7 +79,7 @@
   </tr>
   {% else %}
   <tr>
-    <td colspan="{{ 6 if ingredient else 5 }}">No recipes found.</td>
+    <td colspan="{{ 7 if ingredient else 6 }}">No recipes found.</td>
   </tr>
   {% endfor %}
 </table>

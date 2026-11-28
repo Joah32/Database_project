@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ recipe[1] }} Steps{% endblock %}
+
+{% block header %}
+{{ pageTitle }}
+{% endblock %}
+
+{% block content %}
+
+<p><a href="{{ url_for('recipeIngredients', recipe_id=recipe[0]) }}">View Ingredients &amp; Equipment</a></p>
+
+<table>
+  <tr>
+    <th>Step</th>
+    <th>Instruction</th>
+    <th>Duration (min)</th>
+    <th>Temp (F)</th>
+    <th>Equipment</th>
+    <th>Make Ahead</th>
+    <th>Edit</th>
+    <th>Delete</th>
+  </tr>
+  {% for row in collection %}
+  <tr>
+    <td>{{row[0]}}</td>
+    <td>{{row[1]}}</td>
+    <td>{{ row[2] if row[2] is not none else '' }}</td>
+    <td>{{ row[3] if row[3] is not none else '' }}</td>
+    <td>{{ row[4] if row[4] is not none else '' }}</td>
+    <td>{{ 'Yes' if row[5] else 'No' }}</td>
+    <td><a href="{{ url_for('updateStep', recipe_id=recipe[0], step_number=row[0]) }}">Edit</a></td>
+    <td>
+      <form method="post" action="{{ url_for('deleteStep') }}" onsubmit="return confirm('Delete this step and its ingredient quantities?')">
+        <input type="hidden" name="recipe_id" value="{{ recipe[0] }}" />
+        <input type="hidden" name="step_number" value="{{ row[0] }}" />
+        <input type="submit" value="Delete">
+      </form>
+    </td>
+  </tr>
+  {% else %}
+  <tr>
+    <td colspan="8">This recipe has no steps.</td>
+  </tr>
+  {% endfor %}
+</table>
+
+<h2>Add a step to {{ recipe[1] }}</h2>
+<form method="post" action="{{ url_for('addStep') }}">
+  Instruction:<br />
+  <textarea name="instruction" rows="4" cols="60" maxlength="1000" required></textarea><br />
+  Duration (min): <input type="number" name="duration_min" min="1" max="65535" /><br />
+  Temp (F): <input type="number" name="target_temp_F" min="0" max="65535" /><br />
+  Equipment (Ctrl/Cmd-click to choose several, or none):<br />
+  <select name="equipment_id" multiple size="6">
+    {% for item in equipment %}
+    <option value="{{ item[0] }}">{{ item[1] }} ({{ item[2] }})</option>
+    {% endfor %}
+  </select><br />
+  Make ahead: <input type="checkbox" name="is_make_ahead" value="1" /><br />
+  <input type="hidden" name="recipe_id" value="{{ recipe[0] }}" />
+  <input type="submit" value="Add step">
+</form>
+
+{% endblock %}

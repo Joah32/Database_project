@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+
+{% block title %}Update Step{% endblock %}
+
+{% block header %}
+Updating Step {{stepNumber}} of {{recipeName}}
+{% endblock %}
+
+{% block content %}
+
+<h2>Enter the new values here</h2>
+<form method="post" action="{{ url_for('updateStep') }}">
+  <input type="hidden" name="recipe_id" value="{{recipeId}}" />
+  <input type="hidden" name="step_number" value="{{stepNumber}}" />
+  Instruction:<br />
+  <textarea name="instruction" rows="4" cols="60" maxlength="1000" required>{{existingInstruction}}</textarea><br />
+  Duration (min): <input type="number" name="duration_min" value="{{ existingDuration if existingDuration is not none else '' }}" min="1" max="65535" /><br />
+  Temp (F): <input type="number" name="target_temp_F" value="{{ existingTemp if existingTemp is not none else '' }}" min="0" max="65535" /><br />
+  Equipment (Ctrl/Cmd-click to choose several, or none):<br />
+  <select name="equipment_id" multiple size="6">
+    {% for item in equipment %}
+    <option value="{{ item[0] }}" {% if item[0] in existingEquipment %}selected{% endif %}>{{ item[1] }} ({{ item[2] }})</option>
+    {% endfor %}
+  </select><br />
+  Make ahead: <input type="checkbox" name="is_make_ahead" value="1" {% if existingMakeAhead %}checked{% endif %} /><br />
+  <input type="submit" value="Submit">
+</form>
+<a href="{{ url_for('recipeSteps', recipe_id=recipeId) }}">Return to steps</a>
+{% endblock %}
