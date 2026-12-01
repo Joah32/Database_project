@@ -8,6 +8,12 @@ Updating Step {{stepNumber}} of {{recipeName}}
 
 {% block content %}
 
+{% if request.args.get('error') == 'no_ingredient' %}
+<p>No ingredient has that name. Pick one of the suggestions.</p>
+{% elif request.args.get('error') == 'not_on_recipe' %}
+<p>That ingredient isn't on this recipe's list, so a step can't use it yet.</p>
+{% endif %}
+
 <h2>Enter the new values here</h2>
 <form method="post" action="{{ url_for('updateStep') }}">
   <input type="hidden" name="recipe_id" value="{{recipeId}}" />
@@ -22,8 +28,31 @@ Updating Step {{stepNumber}} of {{recipeName}}
     <option value="{{ item[0] }}" {% if item[0] in existingEquipment %}selected{% endif %}>{{ item[1] }} ({{ item[2] }})</option>
     {% endfor %}
   </select><br />
+  {% if ingredients %}
+  Ingredient quantities (clear one to take the ingredient off the step):<br />
+  {% for item in ingredients %}
+  {{ item[1] }} ({{ item[2] }}): <input type="number" name="quantity_{{ item[0] }}" value="{{ item[3] if item[3] is not none else '' }}" min="0.01" max="99999999.99" step="0.01" /><br />
+  {% endfor %}
+  {% endif %}
   Make ahead: <input type="checkbox" name="is_make_ahead" value="1" {% if existingMakeAhead %}checked{% endif %} /><br />
   <input type="submit" value="Submit">
 </form>
+
+{% if otherIngredients %}
+<h2>Add an ingredient to this step</h2>
+<form method="post" action="{{ url_for('addStepIngredient') }}">
+  <input list="ingredientChoices" name="ingredient_name" placeholder="Type to search" autocomplete="off" required />
+  <datalist id="ingredientChoices">
+    {% for other in otherIngredients %}
+    <option value="{{ other[1] }}">{{ other[2] }}</option>
+    {% endfor %}
+  </datalist>
+  Quantity: <input type="number" name="quantity" min="0.01" max="99999999.99" step="0.01" required />
+  <input type="hidden" name="recipe_id" value="{{recipeId}}" />
+  <input type="hidden" name="step_number" value="{{stepNumber}}" />
+  <input type="submit" value="Add to step">
+</form>
+{% endif %}
+
 <a href="{{ url_for('recipeSteps', recipe_id=recipeId) }}">Return to steps</a>
 {% endblock %}

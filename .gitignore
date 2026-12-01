@@ -2,3 +2,4 @@
 .idea/
 .venv/
 .secrets.json
+__pycache__/

@@ -56,6 +56,38 @@ def getStepForm():
     return instruction, durationMin, targetTemp, isMakeAhead, equipmentIds
 
 
+def getQuantity(value):
+    """Check a quantity sent by a form and return it as text for MySQL to store."""
+    value = value.strip()
+    # A decimal(10,2) column holds up to 8 digits, then optionally a point and 1 or 2 more
+    whole, point, fraction = value.partition(".")
+    if not (whole.isascii() and whole.isdigit() and len(whole) <= 8):
+        abort(400)
+    if point and not (fraction.isascii() and fraction.isdigit() and len(fraction) <= 2):
+        abort(400)
+    # chk_stepingredient_quantity requires quantity > 0, so some digit must not be 0
+    if value.strip("0.") == "":
+        abort(400)
+    return value
+
+
+def getStepQuantities():
+    """Read the quantities sent by the update-step form as (ingredient_id, quantity) pairs."""
+    # The form has one quantity_<ingredient_id> field per ingredient the step uses.
+    # A blank one means the ingredient is taken off the step.
+    quantities = []
+    for field, value in request.form.items():
+        if not field.startswith("quantity_"):
+            continue
+        ingredientValue = field[len("quantity_"):]
+        if value.strip() == "":
+            continue
+        if not ingredientValue.isdigit():
+            abort(400)
+        quantities.append((int(ingredientValue), getQuantity(value)))
+    return quantities
+
+
 def saveStepEquipment(cursor, recipeId, stepNumber, equipmentIds):
     """Replace a step's StepEquipment rows with equipmentIds. The caller commits."""
     cursor.execute(
@@ -68,6 +100,42 @@ def saveStepEquipment(cursor, recipeId, stepNumber, equipmentIds):
             "values (%s, %s, %s)",
             [(recipeId, stepNumber, equipmentId) for equipmentId in equipmentIds],
         )
+
+
+def saveStepIngredients(cursor, recipeId, stepNumber, quantities):
+    """Replace a step's StepIngredient rows with quantities. The caller commits."""
+    cursor.execute(
+        "delete from StepIngredient where recipe_id=%s and step_number=%s",
+        (recipeId, stepNumber),
+    )
+    if quantities:
+        cursor.executemany(
+            "insert into StepIngredient (recipe_id, step_number, ingredient_id, quantity) "
+            "values (%s, %s, %s, %s)",
+            [(recipeId, stepNumber, ingredientId, quantity)
+             for ingredientId, quantity in quantities],
+        )
+
+
+def findIngredientId(cursor, name):
+    """Return the id of the ingredient typed into a datalist field, or None if there isn't one."""
+    # A datalist submits the text of the chosen suggestion, so look the row up by its unique name
+    cursor.execute("select ingredient_id from Ingredient where name=%s", (name.strip(),))
+    row = cursor.fetchone()
+    return None if row is None else row[0]
+
+
+def findEquipmentId(cursor, label):
+    """Return the id of the equipment typed into a datalist field, or None if there isn't one."""
+    # Equipment names can repeat (two muffin pans), so the suggestions read "name (size)"
+    cursor.execute(
+        "select equipment_id from Equipment "
+        "where concat(name, ' (', size_or_capacity, ')')=%s",
+        (label.strip(),),
+    )
+    rows = cursor.fetchall()
+    # More than one match means the text doesn't say which piece is meant
+    return rows[0][0] if len(rows) == 1 else None
 
 
 def getIngredientForm():
@@ -85,7 +153,9 @@ def getEquipmentForm():
     """Read and check the Equipment fields sent by a POST form."""
     name = request.form.get("name", "").strip()
     equipment_type = request.form.get("equipment_type", "").strip()
-    size_or_capacity = request.form.get("size_or_capacity")
+    size_or_capacity = request.form.get("size_or_capacity", "").strip()
+    if not name or not equipment_type or not size_or_capacity:
+        abort(400)
     return name, equipment_type, size_or_capacity
     
 app = Flask(__name__)
@@ -94,7 +164,18 @@ app = Flask(__name__)
 
 @app.route("/", methods=["GET"])
 def home():
-    return render_template("home.html")
+    # Feature one recipe picked at random, so it changes from visit to visit
+    with getConnection() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "select r.recipe_id, r.name, r.recipe_category, e.name, "
+            "r.prep_time_min, r.bake_time_min, r.bake_temp_F "
+            "from Recipe r join Equipment e on r.equipment_id=e.equipment_id "
+            "order by rand() limit 1"
+        )
+        featured = cursor.fetchone()  # None when there are no recipes yet
+
+    return render_template("home.html", featured=featured)
 
 # Ingredient (single table)
 
@@ -312,22 +393,25 @@ def updateEquipment():
         existingSize_or_capacity=existingSize_or_capacity,
     )
 
-# Recipe (insert only)
+# Recipe (insert and delete)
 
 
 @app.route("/addRecipe", methods=["POST"])
 def addRecipe():
     name = request.form.get("name", "").strip()
     category = request.form.get("recipe_category", "").strip()
-    equipmentId = getIdArg(request.form, "equipment_id")
+    equipmentName = request.form.get("equipment_name", "")
     prepTime = getIdArg(request.form, "prep_time_min")
     bakeTime = getIdArg(request.form, "bake_time_min")
     bakeTemp = getIdArg(request.form, "bake_temp_F")
-    if not name or not category or None in (equipmentId, prepTime, bakeTime, bakeTemp):
+    if not name or not category or None in (prepTime, bakeTime, bakeTemp):
         abort(400)
 
     with getConnection() as connection:
         cursor = connection.cursor()
+        equipmentId = findEquipmentId(cursor, equipmentName)
+        if equipmentId is None:
+            return redirect(url_for("showRecipes", error="no_equipment"))
         try:
             cursor.execute(
                 "insert into Recipe (equipment_id, name, recipe_category, "
@@ -340,9 +424,23 @@ def addRecipe():
             connection.rollback()
             if err.errno == errorcode.ER_DUP_ENTRY:
                 return redirect(url_for("showRecipes", error="dup_name"))
-            if err.errno == errorcode.ER_NO_REFERENCED_ROW_2:
-                abort(400)  # an equipment_id that doesn't exist
             raise
+
+    return redirect(url_for("showRecipes"))
+
+
+@app.route("/deleteRecipe", methods=["POST"])
+def deleteRecipe():
+    # Deleting a recipe also deletes its ingredient list, equipment, steps and batches.
+    # The foreign keys cascade, and trg_recipe_before_delete clears StepIngredient first.
+    recipeId = getIdArg(request.form, "id")
+    if recipeId is None:
+        abort(400)
+
+    with getConnection() as connection:
+        cursor = connection.cursor()
+        cursor.execute("delete from Recipe where recipe_id=%s", (recipeId,))
+        connection.commit()
 
     return redirect(url_for("showRecipes"))
 
@@ -467,9 +565,15 @@ def recipeIngredients():
         if recipe is None:
             abort(404)
 
+        # Column 5 is the ingredient's total over all the recipe's steps, from the
+        # recipe_ingredient_total view. It is NULL when no step uses the ingredient yet.
+        # The trims drop the zeros a decimal ends with, so 280.00 shows as 280.
         cursor.execute(
-            "select i.ingredient_id, i.name, i.category, i.base_unit, i.contains_gluten "
+            "select i.ingredient_id, i.name, i.category, i.base_unit, i.contains_gluten, "
+            "trim(trailing '.' from trim(trailing '0' from t.total_quantity)) "
             "from Ingredient i join RecipeIngredient ri on i.ingredient_id=ri.ingredient_id "
+            "join recipe_ingredient_total t "
+            "  on ri.recipe_id=t.recipe_id and ri.ingredient_id=t.ingredient_id "
             "where ri.recipe_id=%s order by i.ingredient_id",
             (recipeId,),
         )
@@ -571,12 +675,16 @@ def updateRecipeEquipment():
 def addRecipeEquipment():
     # Insert one row into RecipeEquipment, then go back to the recipe page
     recipeId = getIdArg(request.form, "recipe_id")
-    equipmentId = getIdArg(request.form, "equipment_id")
-    if recipeId is None or equipmentId is None:
+    if recipeId is None:
         abort(400)
 
     with getConnection() as connection:
         cursor = connection.cursor()
+        equipmentId = findEquipmentId(cursor, request.form.get("equipment_name", ""))
+        if equipmentId is None:
+            return redirect(
+                url_for("recipeIngredients", recipe_id=recipeId, error="no_equipment")
+            )
         try:
             cursor.execute(
                 "insert into RecipeEquipment (recipe_id, equipment_id) values (%s, %s)",
@@ -586,7 +694,7 @@ def addRecipeEquipment():
         except mysql.connector.IntegrityError as err:
             connection.rollback()
             if err.errno == errorcode.ER_NO_REFERENCED_ROW_2:
-                abort(404)  # the recipe or the equipment doesn't exist
+                abort(404)  # the recipe doesn't exist
             # A double submit or a stale page: the link already exists, so there is nothing to add
             if err.errno != errorcode.ER_DUP_ENTRY:
                 raise
@@ -620,21 +728,11 @@ def removeRecipeEquipment():
 def recipeSteps():
     recipeId = getIdArg(request.args, "recipe_id")
 
-    # No recipe chosen, list recipes to pick from
+    # No recipe chosen: the recipe list links to each recipe's steps
     if recipeId is None:
         if "recipe_id" in request.args:
             abort(400)
-        with getConnection() as connection:
-            cursor = connection.cursor()
-            cursor.execute(
-                "select r.recipe_id, r.name, count(s.step_number) "
-                "from Recipe r left join RecipeStep s on r.recipe_id=s.recipe_id "
-                "group by r.recipe_id, r.name order by r.name"
-            )
-            recipes = cursor.fetchall()
-        return render_template(
-            "steps-index.html", pageTitle="Recipe Steps", collection=recipes
-        )
+        return redirect(url_for("showRecipes"))
 
     with getConnection() as connection:
         cursor = connection.cursor()
@@ -648,16 +746,23 @@ def recipeSteps():
 
         # LEFT JOINs because a step doesn't have to use any equipment.
         # Column 4 lists all of a step's equipment, e.g. "Mixer, Sheet pan".
+        # Column 6 lists the step's ingredient quantities, e.g. "280 g Flour, 5 g Salt".
+        # It is a subquery because joining StepIngredient too would repeat the equipment.
         cursor.execute(
             "select s.step_number, s.instruction, s.duration_min, s.target_temp_F, "
-            "group_concat(e.name order by e.name separator ', '), s.is_make_ahead "
+            "group_concat(e.name order by e.name separator ', '), s.is_make_ahead, "
+            "(select group_concat(concat("
+            "    trim(trailing '.' from trim(trailing '0' from si.quantity)), "
+            "    ' ', i.base_unit, ' ', i.name) order by i.name separator ', ') "
+            "  from StepIngredient si join Ingredient i on si.ingredient_id=i.ingredient_id "
+            "  where si.recipe_id=s.recipe_id and si.step_number=s.step_number) "
             "from RecipeStep s "
             "left join StepEquipment se "
             "  on s.recipe_id=se.recipe_id and s.step_number=se.step_number "
             "left join Equipment e on se.equipment_id=e.equipment_id "
             "where s.recipe_id=%s "
-            "group by s.step_number, s.instruction, s.duration_min, s.target_temp_F, "
-            "s.is_make_ahead "
+            "group by s.recipe_id, s.step_number, s.instruction, s.duration_min, "
+            "s.target_temp_F, s.is_make_ahead "
             "order by s.step_number",
             (recipeId,),
         )
@@ -736,6 +841,7 @@ def updateStep():
 
         if request.method == "POST":
             instruction, durationMin, targetTemp, isMakeAhead, equipmentIds = getStepForm()
+            quantities = getStepQuantities()
 
             # Check the step exists first, so a missing step is a 404 rather than
             # a foreign key error when its equipment is inserted
@@ -755,12 +861,15 @@ def updateStep():
                      recipeId, stepNumber),
                 )
                 saveStepEquipment(cursor, recipeId, stepNumber, equipmentIds)
-                # One commit, so the step and its equipment are saved together or not at all
+                saveStepIngredients(cursor, recipeId, stepNumber, quantities)
+                # One commit, so the step, its equipment and its quantities are saved
+                # together or not at all
                 connection.commit()
             except mysql.connector.IntegrityError as err:
                 connection.rollback()
                 if err.errno == errorcode.ER_NO_REFERENCED_ROW_2:
-                    abort(400)  # an equipment_id that doesn't exist
+                    # an equipment_id that doesn't exist, or an ingredient not on the recipe
+                    abort(400)
                 raise
             return redirect(url_for("recipeSteps", recipe_id=recipeId))
 
@@ -787,6 +896,26 @@ def updateStep():
         )
         existingEquipment = {equipmentRow[0] for equipmentRow in cursor.fetchall()}
 
+        # The ingredients this step uses, with their quantities
+        cursor.execute(
+            "select i.ingredient_id, i.name, i.base_unit, si.quantity "
+            "from StepIngredient si join Ingredient i on si.ingredient_id=i.ingredient_id "
+            "where si.recipe_id=%s and si.step_number=%s order by i.name",
+            (recipeId, stepNumber),
+        )
+        ingredients = cursor.fetchall()
+
+        # The recipe's ingredients this step does not use yet, for the insert form
+        cursor.execute(
+            "select i.ingredient_id, i.name, i.base_unit "
+            "from RecipeIngredient ri join Ingredient i on ri.ingredient_id=i.ingredient_id "
+            "where ri.recipe_id=%s and ri.ingredient_id not in "
+            "(select ingredient_id from StepIngredient where recipe_id=%s and step_number=%s) "
+            "order by i.name",
+            (recipeId, recipeId, stepNumber),
+        )
+        otherIngredients = cursor.fetchall()
+
     recipeName, existingInstruction, existingDuration, existingTemp, existingMakeAhead = row
     return render_template(
         "recipe-step-update.html",
@@ -799,7 +928,52 @@ def updateStep():
         existingEquipment=existingEquipment,
         existingMakeAhead=existingMakeAhead,
         equipment=equipment,
+        ingredients=ingredients,
+        otherIngredients=otherIngredients,
     )
+
+
+@app.route("/addStepIngredient", methods=["POST"])
+def addStepIngredient():
+    # Insert one row into StepIngredient, then go back to the step's update page
+    recipeId = getIdArg(request.form, "recipe_id")
+    stepNumber = getIdArg(request.form, "step_number")
+    if recipeId is None or stepNumber is None:
+        abort(400)
+    quantity = getQuantity(request.form.get("quantity", ""))
+    stepPage = {"recipe_id": recipeId, "step_number": stepNumber}
+
+    with getConnection() as connection:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            "select 1 from RecipeStep where recipe_id=%s and step_number=%s",
+            (recipeId, stepNumber),
+        )
+        if cursor.fetchone() is None:
+            abort(404)
+
+        ingredientId = findIngredientId(cursor, request.form.get("ingredient_name", ""))
+        if ingredientId is None:
+            return redirect(url_for("updateStep", error="no_ingredient", **stepPage))
+
+        try:
+            cursor.execute(
+                "insert into StepIngredient (recipe_id, step_number, ingredient_id, quantity) "
+                "values (%s, %s, %s, %s)",
+                (recipeId, stepNumber, ingredientId, quantity),
+            )
+            connection.commit()
+        except mysql.connector.IntegrityError as err:
+            connection.rollback()
+            # The ingredient exists, but RecipeIngredient doesn't list it for this recipe
+            if err.errno == errorcode.ER_NO_REFERENCED_ROW_2:
+                return redirect(url_for("updateStep", error="not_on_recipe", **stepPage))
+            # A double submit or a stale page: the step already has it, so there is nothing to add
+            if err.errno != errorcode.ER_DUP_ENTRY:
+                raise
+
+    return redirect(url_for("updateStep", **stepPage))
 
 
 @app.route("/deleteStep", methods=["POST"])
@@ -835,9 +1009,12 @@ def deleteStep():
 @app.route("/addLink", methods=["POST"])
 def addLink():
     # Insert one row into the bridge table, then go back to the page the form came from.
+    # The recipe page sends the ingredient's name from a datalist, and the
+    # ingredient page sends its id in a hidden field.
     recipeId = getIdArg(request.form, "recipe_id")
     ingredientId = getIdArg(request.form, "ingredient_id")
-    if recipeId is None or ingredientId is None:
+    ingredientName = request.form.get("ingredient_name")
+    if recipeId is None or (ingredientId is None and ingredientName is None):
         abort(400)
 
     with getConnection() as connection:
@@ -846,11 +1023,18 @@ def addLink():
         cursor.execute("select 1 from Recipe where recipe_id=%s", (recipeId,))
         if cursor.fetchone() is None:
             abort(404)
-        cursor.execute(
-            "select 1 from Ingredient where ingredient_id=%s", (ingredientId,)
-        )
-        if cursor.fetchone() is None:
-            abort(404)
+        if ingredientId is None:
+            ingredientId = findIngredientId(cursor, ingredientName)
+            if ingredientId is None:
+                return redirect(
+                    url_for("recipeIngredients", recipe_id=recipeId, error="no_ingredient")
+                )
+        else:
+            cursor.execute(
+                "select 1 from Ingredient where ingredient_id=%s", (ingredientId,)
+            )
+            if cursor.fetchone() is None:
+                abort(404)
 
         try:
             cursor.execute(

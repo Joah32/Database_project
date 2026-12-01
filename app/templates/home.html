@@ -3,5 +3,36 @@
 {% block title %}Recipe database {% endblock %}
 
 {% block header %}
-This is where I would put my homepage
+Check out the featured recipe!
+{% endblock %}
+
+{% block content %}
+
+{% if featured %}
+<h2>Featured recipe: {{ featured[1] }}</h2>
+<table>
+  <tr>
+    <th>Category</th>
+    <th>Baked In</th>
+    <th>Prep Time (min)</th>
+    <th>Bake Time (min)</th>
+    <th>Oven Temp (F)</th>
+    <th>Details</th>
+    <th>Steps</th>
+  </tr>
+  <tr>
+    <td>{{featured[2]}}</td>
+    <td>{{featured[3]}}</td>
+    <td>{{featured[4]}}</td>
+    <td>{{featured[5]}}</td>
+    <td>{{featured[6]}}</td>
+    <td><a href="{{ url_for('recipeIngredients', recipe_id=featured[0]) }}">View Ingredients &amp; Equipment</a></td>
+    <td><a href="{{ url_for('recipeSteps', recipe_id=featured[0]) }}">View Steps</a></td>
+  </tr>
+</table>
+<p><a href="{{ url_for('home') }}">Show another recipe</a></p>
+{% else %}
+<p>There are no recipes to feature yet.</p>
+{% endif %}
+
 {% endblock %}

@@ -10,6 +10,10 @@
 
 {% if request.args.get('error') == 'in_use' %}
 <p>A step in that recipe uses this ingredient, so it stays on the recipe's list.</p>
+{% elif request.args.get('error') == 'no_ingredient' %}
+<p>No ingredient has that name. Pick one of the suggestions.</p>
+{% elif request.args.get('error') == 'no_equipment' %}
+<p>No equipment matches that. Pick one of the suggestions.</p>
 {% endif %}
 
 <h2>Equipment required</h2>
@@ -45,12 +49,12 @@
 {% if otherEquipment %}
 <form method="post" action="{{ url_for('addRecipeEquipment') }}">
   Add equipment:
-  <select name="equipment_id" required>
-    <option value="" disabled selected>Choose equipment</option>
+  <input list="equipmentChoices" name="equipment_name" placeholder="Type to search" autocomplete="off" required />
+  <datalist id="equipmentChoices">
     {% for item in otherEquipment %}
-    <option value="{{ item[0] }}">{{ item[1] }} ({{ item[2] }})</option>
+    <option value="{{ item[1] }} ({{ item[2] }})"></option>
     {% endfor %}
-  </select>
+  </datalist>
   <input type="hidden" name="recipe_id" value="{{ recipe[0] }}" />
   <input type="submit" value="Add to recipe">
 </form>
@@ -68,12 +72,14 @@
 </form>
 
 <h2>Ingredients</h2>
+<p>Quantities are the totals over the recipe's steps. <a href="{{ url_for('recipeSteps', recipe_id=recipe[0]) }}">View Steps</a> to set them.</p>
 <table>
   <tr>
     <th>ID</th>
     <th>Name</th>
     <th>Category</th>
     <th>Base Unit</th>
+    <th>Quantity</th>
     <th>Contains Gluten</th>
     <th>Recipes</th>
     <th>Remove</th>
@@ -84,6 +90,7 @@
     <td>{{row[1]}}</td>
     <td>{{row[2]}}</td>
     <td>{{row[3]}}</td>
+    <td>{{ row[5] ~ ' ' ~ row[3] if row[5] is not none else '' }}</td>
     <td>{{ 'Yes' if row[4] else 'No' }}</td>
     <td><a href="{{ url_for('showRecipes', ingredient_id=row[0]) }}">View Recipes</a></td>
     <td>
@@ -97,7 +104,7 @@
   </tr>
   {% else %}
   <tr>
-    <td colspan="7">This recipe lists no ingredients.</td>
+    <td colspan="8">This recipe lists no ingredients.</td>
   </tr>
   {% endfor %}
 </table>
@@ -105,12 +112,12 @@
 {% if otherIngredients %}
 <h2>Add an ingredient to {{ recipe[1] }}</h2>
 <form method="post" action="{{ url_for('addLink') }}">
-  <select name="ingredient_id" required>
-    <option value="" disabled selected>Choose an ingredient</option>
+  <input list="ingredientChoices" name="ingredient_name" placeholder="Type to search" autocomplete="off" required />
+  <datalist id="ingredientChoices">
     {% for other in otherIngredients %}
-    <option value="{{ other[0] }}">{{ other[1] }}</option>
+    <option value="{{ other[1] }}"></option>
     {% endfor %}
-  </select>
+  </datalist>
   <input type="hidden" name="recipe_id" value="{{ recipe[0] }}" />
   <input type="hidden" name="from" value="recipe" />
   <input type="submit" value="Add to recipe">

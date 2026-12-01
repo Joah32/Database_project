@@ -12,6 +12,8 @@ All Recipes
 <p>A step in that recipe uses this ingredient, so it stays on the recipe's list.</p>
 {% elif request.args.get('error') == 'dup_name' %}
 <p>A recipe with that name already exists.</p>
+{% elif request.args.get('error') == 'no_equipment' %}
+<p>No equipment matches that. Pick one of the suggestions.</p>
 {% endif %}
 
 {% if ingredient and otherRecipes %}
@@ -38,12 +40,12 @@ All Recipes
   Bake time (min): <input type="number" name="bake_time_min" min="0" max="65535" required /><br />
   Oven temp (F): <input type="number" name="bake_temp_F" min="0" max="65535" required /><br />
   Baked in:
-  <select name="equipment_id" required>
-    <option value="" disabled selected>Choose equipment</option>
+  <input list="equipmentChoices" name="equipment_name" placeholder="Type to search" autocomplete="off" required />
+  <datalist id="equipmentChoices">
     {% for item in equipment %}
-    <option value="{{ item[0] }}">{{ item[1] }} ({{ item[2] }})</option>
+    <option value="{{ item[1] }} ({{ item[2] }})"></option>
     {% endfor %}
-  </select><br />
+  </datalist><br />
   <input type="submit" value="Add recipe">
 </form>
 {% endif %}
@@ -57,6 +59,7 @@ All Recipes
     <th>Details</th>
     <th>Steps</th>
     {% if ingredient %}<th>Remove</th>{% endif %}
+    {% if not ingredient and not equipmentItem %}<th>Delete</th>{% endif %}
   </tr>
   {% for row in collection %}
   <tr>
@@ -76,10 +79,18 @@ All Recipes
       </form>
     </td>
     {% endif %}
+    {% if not ingredient and not equipmentItem %}
+    <td>
+      <form method="post" action="{{ url_for('deleteRecipe') }}" onsubmit="return confirm('Delete this recipe and its ingredients, steps and batches?')">
+        <input type="hidden" name="id" value="{{ row[0] }}" />
+        <input type="submit" value="Delete">
+      </form>
+    </td>
+    {% endif %}
   </tr>
   {% else %}
   <tr>
-    <td colspan="{{ 7 if ingredient else 6 }}">No recipes found.</td>
+    <td colspan="{{ 6 if equipmentItem else 7 }}">No recipes found.</td>
   </tr>
   {% endfor %}
 </table>

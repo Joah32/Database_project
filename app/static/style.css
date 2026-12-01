@@ -8,9 +8,8 @@ ul {
   padding: 0;
   overflow: hidden;
   background-color: #333333;
-}
-ul li {
-  float: left;
+  display: flex;
+  justify-content: center;
 }
 
 ul li a {
@@ -39,4 +38,41 @@ table,
 th,
 td {
   border: 1px solid;
+}
+
+/* Center everything. Delete this block to go back to left-aligned pages. */
+body {
+  text-align: center;
+}
+
+h1,
+p {
+  margin-left: 0;
+}
+
+table {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* Step instructions are long, so they read better left-aligned */
+td.instruction,
+textarea {
+  text-align: left;
+}
+
+/* Breathing room around form boxes and between forms */
+input,
+select,
+textarea {
+  margin: 5px;
+}
+
+form {
+  margin: 14px 0;
+}
+
+/* Buttons inside table rows keep the rows compact */
+td form {
+  margin: 0;
 }

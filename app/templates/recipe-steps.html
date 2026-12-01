@@ -17,6 +17,7 @@
     <th>Duration (min)</th>
     <th>Temp (F)</th>
     <th>Equipment</th>
+    <th>Ingredients</th>
     <th>Make Ahead</th>
     <th>Edit</th>
     <th>Delete</th>
@@ -24,10 +25,11 @@
   {% for row in collection %}
   <tr>
     <td>{{row[0]}}</td>
-    <td>{{row[1]}}</td>
+    <td class="instruction">{{row[1]}}</td>
     <td>{{ row[2] if row[2] is not none else '' }}</td>
     <td>{{ row[3] if row[3] is not none else '' }}</td>
     <td>{{ row[4] if row[4] is not none else '' }}</td>
+    <td>{{ row[6] if row[6] is not none else '' }}</td>
     <td>{{ 'Yes' if row[5] else 'No' }}</td>
     <td><a href="{{ url_for('updateStep', recipe_id=recipe[0], step_number=row[0]) }}">Edit</a></td>
     <td>
@@ -40,7 +42,7 @@
   </tr>
   {% else %}
   <tr>
-    <td colspan="8">This recipe has no steps.</td>
+    <td colspan="9">This recipe has no steps.</td>
   </tr>
   {% endfor %}
 </table>
@@ -61,5 +63,6 @@
   <input type="hidden" name="recipe_id" value="{{ recipe[0] }}" />
   <input type="submit" value="Add step">
 </form>
+<p>Once the step is added, use Edit to give it ingredient quantities.</p>
 
 {% endblock %}
